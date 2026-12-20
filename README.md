@@ -69,7 +69,7 @@ cat /tmp/snapshot.json
 | `src/rtu.c` | 独立 Modbus RTU 编解码 |
 | `src/main.c` | UART 传输、重试、采集服务、JSON 快照 |
 | `tests/test_rtu.c` | CRC、响应边界、异常帧测试 |
-| `tests/test_gateway.py` | 伪串口通信与故障注入 |
+| `tests/test_gateway.py` | 伪串口通信、故障注入与设备热插拔恢复 |
 | `deploy/` | systemd 服务示例 |
 | `docs/bringup.md` | T113-S3 板级移植及验收步骤 |
 

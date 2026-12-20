@@ -86,5 +86,53 @@ def main():
     print("PTY integration passed")
 
 
+
+def test_hotplug(binary):
+    """A stable device symlink reappears when a disconnected USB UART returns."""
+    master, slave = pty.openpty()
+    next_master, next_slave = pty.openpty()
+    with tempfile.TemporaryDirectory() as directory:
+        device = Path(directory) / "serial"
+        path = Path(directory) / "snapshot.json"
+        process = subprocess.Popen(
+            [binary, str(device), "1", "0", "2", str(path), "--timeout-ms=500"]
+        )
+        try:
+            data = snapshot(path, lambda x: x["failures"] >= 1)
+            assert not data["online"]
+            device.symlink_to(os.ttyname(slave))
+            request(master)
+            os.write(master, frame([1, 3, 4, 0, 42, 1, 0]))
+            data = snapshot(path, lambda x: x["successes"] == 1)
+            assert data["online"]
+            failure_count = data["failures"]
+
+            os.close(master)
+            master = None
+            device.unlink()
+            data = snapshot(path, lambda x: x["failures"] > failure_count)
+            assert not data["online"] and data["registers"] == []
+
+            device.symlink_to(os.ttyname(next_slave))
+            request(next_master)
+            os.write(next_master, frame([1, 3, 4, 0, 99, 0, 100]))
+            data = snapshot(path, lambda x: x["successes"] == 2)
+            assert data["online"] and data["registers"] == [99, 100]
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=3)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
+                for fd in (master, slave, next_master, next_slave):
+                    if fd is not None:
+                        os.close(fd)
+        assert process.returncode == 0
+    print("PTY hotplug recovery passed")
+
+
 if __name__ == "__main__":
     main()
+    test_hotplug(sys.argv[1])
