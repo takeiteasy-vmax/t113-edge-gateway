@@ -1,0 +1,19 @@
+[Unit]
+Description=T113 Modbus RTU edge gateway
+After=local-fs.target
+
+[Service]
+Type=simple
+User=t113-gateway
+SupplementaryGroups=dialout
+RuntimeDirectory=t113-gateway
+ExecStart=/usr/local/bin/t113-gateway /dev/ttyS1 1 0 2 /run/t113-gateway/snapshot.json
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

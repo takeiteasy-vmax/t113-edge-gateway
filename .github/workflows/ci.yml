@@ -1,0 +1,18 @@
+name: Linux and ARM build
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make test
+      - run: make clean && make test CFLAGS='-O1 -g -Wall -Wextra -Werror -std=c11 -fsanitize=address,undefined -fno-omit-frame-pointer'
+  armhf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y gcc-arm-linux-gnueabihf
+      - run: make CROSS_COMPILE=arm-linux-gnueabihf- BUILD=build-arm CFLAGS='-O2 -Wall -Wextra -Werror -std=c11 -mcpu=cortex-a7'
+      - run: file build-arm/t113-gateway && arm-linux-gnueabihf-readelf -h build-arm/t113-gateway
