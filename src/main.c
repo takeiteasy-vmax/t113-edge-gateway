@@ -29,7 +29,7 @@ static void pause_ms(unsigned ms)
     while (!stopping && nanosleep(&delay, &delay) && errno == EINTR) {}
 }
 
-static int open_serial(const char *path, int rs485)
+static int open_serial(const char *path, int rs485, speed_t baud)
 {
     int fd = open(path, O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0) return -1;
@@ -38,7 +38,7 @@ static int open_serial(const char *path, int rs485)
     cfmakeraw(&tty);
     tty.c_cflag &= ~(PARENB | CSTOPB | CSIZE | CRTSCTS);
     tty.c_cflag |= CS8 | CLOCAL | CREAD;
-    if (cfsetispeed(&tty, B9600) || cfsetospeed(&tty, B9600) ||
+    if (cfsetispeed(&tty, baud) || cfsetospeed(&tty, baud) ||
         tcsetattr(fd, TCSANOW, &tty)) goto fail;
     if (rs485) {
         struct serial_rs485 config = {0};
@@ -70,12 +70,12 @@ static int wait_ready(int fd, short events, int64_t deadline)
 }
 
 static int exchange(int fd, uint8_t slave, uint16_t addr, uint16_t count,
-                    uint16_t *values, uint8_t *exception)
+                    uint16_t *values, uint8_t *exception, unsigned timeout_ms)
 {
     uint8_t request[8], response[255];
     rtu_request(request, slave, addr, count);
     if (tcflush(fd, TCIFLUSH)) return -1;
-    int64_t deadline = monotonic_ms() + 1500;
+    int64_t deadline = monotonic_ms() + timeout_ms;
     size_t sent = 0;
     while (sent < sizeof(request)) {
         if (wait_ready(fd, POLLOUT, deadline)) return -1;
@@ -137,16 +137,41 @@ static long number(const char *text, long min, long max)
     return value;
 }
 
+static speed_t baud_rate(long value)
+{
+    switch (value) {
+    case 9600: return B9600;
+    case 19200: return B19200;
+    case 38400: return B38400;
+    case 57600: return B57600;
+    case 115200: return B115200;
+    default: return 0;
+    }
+}
+
 int main(int argc, char **argv)
 {
-    if (argc != 6 && argc != 7) {
-        fprintf(stderr, "Usage: %s DEVICE SLAVE ADDRESS COUNT JSON [--rs485]\n", argv[0]);
+    if (argc < 6) {
+        fprintf(stderr, "Usage: %s DEVICE SLAVE ADDRESS COUNT JSON [--rs485] [--baud=RATE] [--timeout-ms=MS]\n", argv[0]);
         return 2;
     }
     long slave = number(argv[2], 1, 247), addr = number(argv[3], 0, 65535);
     long count = number(argv[4], 1, 125);
-    if (slave < 0 || addr < 0 || count < 0 || addr + count > 65536 ||
-        (argc == 7 && strcmp(argv[6], "--rs485"))) return 2;
+    if (slave < 0 || addr < 0 || count < 0 || addr + count > 65536) return 2;
+    speed_t baud = B9600;
+    unsigned timeout_ms = 1500;
+    int rs485 = 0;
+    for (int i = 6; i < argc; ++i) {
+        if (!strcmp(argv[i], "--rs485")) rs485 = 1;
+        else if (!strncmp(argv[i], "--baud=", 7)) {
+            baud = baud_rate(number(argv[i] + 7, 9600, 115200));
+            if (!baud) { fprintf(stderr, "Unsupported baud rate\n"); return 2; }
+        } else if (!strncmp(argv[i], "--timeout-ms=", 13)) {
+            long value = number(argv[i] + 13, 100, 60000);
+            if (value < 0) { fprintf(stderr, "Invalid timeout\n"); return 2; }
+            timeout_ms = (unsigned)value;
+        } else { fprintf(stderr, "Unknown option: %s\n", argv[i]); return 2; }
+    }
     struct sigaction action = { .sa_handler = stop };
     sigemptyset(&action.sa_mask);
     sigaction(SIGINT, &action, NULL);
@@ -157,9 +182,9 @@ int main(int argc, char **argv)
     uint16_t values[125];
     while (!stopping) {
         uint8_t exception = 0;
-        if (fd < 0) fd = open_serial(argv[1], argc == 7);
+        if (fd < 0) fd = open_serial(argv[1], rs485, baud);
         int status = fd < 0 ? -1 : exchange(fd, (uint8_t)slave, (uint16_t)addr,
-                                              (uint16_t)count, values, &exception);
+                                              (uint16_t)count, values, &exception, timeout_ms);
         if (stopping) break;
         if (!status) { ++ok; backoff = 1000; }
         else {

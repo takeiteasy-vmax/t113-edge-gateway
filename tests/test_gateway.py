@@ -5,6 +5,7 @@ import pty
 import select
 import subprocess
 import sys
+import termios
 import tempfile
 import time
 from pathlib import Path
@@ -44,9 +45,13 @@ def main():
     master, slave = pty.openpty()
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "snapshot.json"
-        process = subprocess.Popen([sys.argv[1], os.ttyname(slave), "1", "0", "2", str(path)])
+        args = [sys.argv[1], os.ttyname(slave), "1", "0", "2", str(path)]
+        for option in ("--baud=12345", "--timeout-ms=99", "--unknown"):
+            assert subprocess.run(args + [option], timeout=3).returncode == 2
+        process = subprocess.Popen(args + ["--baud=19200", "--timeout-ms=500"])
         try:
             request(master)
+            assert termios.tcgetattr(slave)[4:6] == [termios.B19200, termios.B19200]
             reply = frame([1, 3, 4, 0, 42, 1, 0])
             os.write(master, reply[:3])
             time.sleep(0.03)

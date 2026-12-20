@@ -39,7 +39,7 @@ sudo install -m 755 t113-gateway /usr/local/bin/t113-gateway
 sudo useradd --system --no-create-home t113-gateway
 ```
 
-若采用 systemd，将 `deploy/t113-gateway.service` 复制至 `/etc/systemd/system/`，修改 `ExecStart` 里的串口及采集参数。按实际串口设备所属组修改 `SupplementaryGroups`。
+若采用 systemd，将 `deploy/t113-gateway.service` 复制至 `/etc/systemd/system/`，修改 `ExecStart` 里的串口及采集参数。若从站工作在 19200 baud，可追加 `--baud=19200`，并根据设备响应时间设置 `--timeout-ms=1500`。按实际串口设备所属组修改 `SupplementaryGroups`。
 
 ```sh
 sudo systemctl daemon-reload
